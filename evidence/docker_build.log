@@ -1,0 +1,51 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 423B done
+#1 DONE 0.1s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-slim
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context:
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 26.84kB done
+#4 DONE 0.1s
+
+#5 [1/7] FROM docker.io/library/python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+#5 resolve docker.io/library/python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 0.1s done
+#5 DONE 0.1s
+
+#6 [2/7] WORKDIR /workspace
+#6 CACHED
+
+#7 [3/7] COPY starter/README.md /workspace/README.md
+#7 DONE 0.1s
+
+#8 [4/7] COPY starter/SEED.txt /workspace/SEED.txt
+#8 DONE 0.1s
+
+#9 [5/7] COPY starter/sample.json /workspace/sample.json
+#9 DONE 0.1s
+
+#10 [6/7] COPY starter/engine.py /workspace/engine.py
+#10 DONE 0.1s
+
+#11 [7/7] COPY starter/test_base.py /workspace/test_base.py
+#11 DONE 0.1s
+
+#12 exporting to image
+#12 exporting layers
+#12 exporting layers 0.6s done
+#12 exporting manifest sha256:b7b14fcc75514e11e8a5e68dfbae0b5536c15cde2e50caabe6f4ab134f25e66d 0.0s done
+#12 exporting config sha256:0e218565016e53c23c15bea97852693118bb480ac77ccc4c0520075c6040c9f9 0.0s done
+#12 exporting attestation manifest sha256:0e7c394c942d89878b42152ddab9392c14ee13e736ca9f0ec8d702a3de0bc7ac 0.0s done
+#12 exporting manifest list sha256:674f603d76569a416462e008e56825766ea60c6624540f4c562808afd36b7a77
+#12 exporting manifest list sha256:674f603d76569a416462e008e56825766ea60c6624540f4c562808afd36b7a77 0.0s done
+#12 naming to docker.io/library/b6-22596:latest done
+#12 unpacking to docker.io/library/b6-22596:latest 0.1s done
+#12 DONE 0.9s

@@ -1,0 +1,33 @@
+{
+  "description": "Bid #87402 canonical example: 2-channel input split into 2 groups, 1x1 kernels [2, 3], input [4, 5] -> output [8, 15], upstream grad [1, 1] -> input grad [2, 3], weight grad [4, 5]",
+  "tensors": {
+    "x": {
+      "shape": [1, 2, 1, 1],
+      "data": [4.0, 5.0],
+      "requires_grad": true
+    },
+    "w": {
+      "shape": [2, 1, 1, 1],
+      "data": [2.0, 3.0],
+      "requires_grad": true
+    }
+  },
+  "ops": [
+    {
+      "op": "conv2d",
+      "out": "y",
+      "x": "x",
+      "weight": "w",
+      "stride": 1,
+      "padding": 0,
+      "dilation": 1,
+      "groups": 2
+    }
+  ],
+  "outputs": ["y"],
+  "backward": {
+    "target": "y",
+    "grad_output": [1.0, 1.0]
+  },
+  "grad_names": ["x", "w"]
+}

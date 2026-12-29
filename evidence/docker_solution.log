@@ -1,0 +1,15 @@
+test_01_cli_baseline_graph_invocation (test_base.TestBaselineAutograd.test_01_cli_baseline_graph_invocation) ... ok
+test_02_tensor_creation_and_nested_conversion (test_base.TestBaselineAutograd.test_02_tensor_creation_and_nested_conversion) ... ok
+test_03_add_and_mul_elementwise_autograd (test_base.TestBaselineAutograd.test_03_add_and_mul_elementwise_autograd) ... ok
+test_04_relu_forward_and_subgradient (test_base.TestBaselineAutograd.test_04_relu_forward_and_subgradient) ... ok
+test_05_reshape_with_inferred_dim_and_backward (test_base.TestBaselineAutograd.test_05_reshape_with_inferred_dim_and_backward) ... ok
+test_06_dag_gradient_accumulation_and_zero_grad (test_base.TestBaselineAutograd.test_06_dag_gradient_accumulation_and_zero_grad) ... ok
+test_07_frozen_tensor_receives_no_grad (test_base.TestBaselineAutograd.test_07_frozen_tensor_receives_no_grad) ... ok
+test_08_shape_utilities_and_invalid_reshape (test_base.TestBaselineAutograd.test_08_shape_utilities_and_invalid_reshape) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.123s
+
+OK
+RUNNER RESULT: passed=True cases=52/52 dual_gradcheck=29/29 blockers=0 rubric_100=100.0
+SOLUTION_REWARD=1

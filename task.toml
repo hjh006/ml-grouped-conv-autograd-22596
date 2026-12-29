@@ -1,0 +1,37 @@
+version = "1.0"
+
+[metadata]
+id = "ml-grouped-conv-autograd-22596"
+order_id = 22596
+bid_id = 87402
+title = "Implement Grouped 2D Convolution & Exact Autograd Input/Weight/Bias Gradients with Asymmetric Padding, Independent Stride/Dilation, and Strict Validation"
+category = "feature-implementation"
+domain = "ml-framework"
+difficulty = "expert"
+language = "python"
+python_min_version = "3.12"
+stdlib_only = true
+tags = [
+  "ml-framework",
+  "autograd",
+  "grouped-conv2d",
+  "depthwise-conv",
+  "asymmetric-padding",
+  "dilation",
+  "input-gradient",
+  "feature-implementation"
+]
+
+[verifier]
+timeout_sec = 120.0
+entrypoint = "tests/test.sh"
+
+[agent]
+timeout_sec = 900.0
+
+[environment]
+build_timeout_sec = 300.0
+cpus = 2
+memory_mb = 2048
+storage_mb = 2048
+network = false

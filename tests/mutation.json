@@ -1,0 +1,65 @@
+{
+  "description": "10 targeted semantic mutants injected into solution/engine.py to verify 10/10 = 100% mutation kill rate.",
+  "mutants": [
+    {
+      "id": "M01_swap_pad_top_bottom",
+      "description": "Swap pad_top and pad_bottom in 4-tuple asymmetric padding normalization",
+      "find": "pad_top, pad_bottom = padding[0], padding[1]",
+      "replace": "pad_top, pad_bottom = padding[1], padding[0]"
+    },
+    {
+      "id": "M02_swap_pad_left_right",
+      "description": "Swap pad_left and pad_right in 4-tuple asymmetric padding normalization",
+      "find": "pad_left, pad_right = padding[2], padding[3]",
+      "replace": "pad_left, pad_right = padding[3], padding[2]"
+    },
+    {
+      "id": "M03_ignore_dilation_in_out_shape",
+      "description": "Omit d_h dilation multiplier in H_out formula",
+      "find": "h_out = (h_in + pad_top + pad_bottom - d_h * (k_h - 1) - 1) // s_h + 1",
+      "replace": "h_out = (h_in + pad_top + pad_bottom - (k_h - 1) - 1) // s_h + 1"
+    },
+    {
+      "id": "M04_swap_stride_hw_in_forward",
+      "description": "Use horizontal stride s_w instead of vertical stride s_h in forward ih_base",
+      "find": "                    ih_base = oh * s_h - pad_top\n                    o_row_base = o_nc_base + oh * w_out\n                    for ow in range(w_out):\n                        iw_base = ow * s_w - pad_left\n                        acc = b_val",
+      "replace": "                    ih_base = oh * s_w - pad_top\n                    o_row_base = o_nc_base + oh * w_out\n                    for ow in range(w_out):\n                        iw_base = ow * s_w - pad_left\n                        acc = b_val"
+    },
+    {
+      "id": "M05_cross_group_channel_leakage",
+      "description": "Leak group 0 input channels into all groups (cin_base = 0 instead of g * c_in_g)",
+      "find": "            cin_base = g * c_in_g\n            cout_base = g * c_out_g\n            for co_local in range(c_out_g):\n                co = cout_base + co_local\n                b_val = b_data[co] if b_data is not None else 0.0",
+      "replace": "            cin_base = 0\n            cout_base = g * c_out_g\n            for co_local in range(c_out_g):\n                co = cout_base + co_local\n                b_val = b_data[co] if b_data is not None else 0.0"
+    },
+    {
+      "id": "M06_overwrite_dag_grad_instead_of_accumulate",
+      "description": "Overwrite parent gradient instead of accumulating (+=) across shared DAG branches",
+      "find": "                    else:\n                        acc = node_grads[pid]\n                        for idx, val in enumerate(g_parent):\n                            acc[idx] += val",
+      "replace": "                    else:\n                        node_grads[pid] = list(g_parent)"
+    },
+    {
+      "id": "M07_omit_input_gradient_in_backward",
+      "description": "Skip accumulating grad_input in conv2d backward pass",
+      "find": "                                            if grad_x is not None:\n                                                grad_x[x_idx] += go * w_data[w_idx]",
+      "replace": "                                            if False and grad_x is not None:\n                                                grad_x[x_idx] += go * w_data[w_idx]"
+    },
+    {
+      "id": "M08_omit_dilation_in_backward_ih",
+      "description": "Ignore d_h dilation multiplier in backward ih calculation",
+      "find": "                            for kh in range(k_h):\n                                ih = ih_base + kh * d_h\n                                if 0 <= ih < h_in:\n                                    x_row_base = x_nc_base + ih * w_in\n                                    w_row_base = w_ci_base + kh * k_w\n                                    for kw in range(k_w):\n                                        iw = iw_base + kw * d_w\n                                        if 0 <= iw < w_in:\n                                            x_idx = x_row_base + iw",
+      "replace": "                            for kh in range(k_h):\n                                ih = ih_base + kh\n                                if 0 <= ih < h_in:\n                                    x_row_base = x_nc_base + ih * w_in\n                                    w_row_base = w_ci_base + kh * k_w\n                                    for kw in range(k_w):\n                                        iw = iw_base + kw * d_w\n                                        if 0 <= iw < w_in:\n                                            x_idx = x_row_base + iw"
+    },
+    {
+      "id": "M09_allow_bool_in_strict_int",
+      "description": "Accept Python bool values as integers in _is_strict_int",
+      "find": "    return isinstance(value, int) and not isinstance(value, bool)",
+      "replace": "    return isinstance(value, int)"
+    },
+    {
+      "id": "M10_skip_weight_cin_per_group_check",
+      "description": "Skip strict weight.shape[1] == C_in // groups validation",
+      "find": "    if c_in_w != c_in_per_group:\n        raise ValueError(f\"weight.shape[1] ({c_in_w}) must equal C_in // groups ({c_in_per_group})\")",
+      "replace": "    if False and c_in_w != c_in_per_group:\n        raise ValueError(f\"weight.shape[1] ({c_in_w}) must equal C_in // groups ({c_in_per_group})\")"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "rubric_dimensions": {
+    "core_behavior": 0.40,
+    "boundary_and_regression": 0.20,
+    "code_quality": 0.15,
+    "test_quality": 0.15,
+    "modification_scope": 0.05,
+    "code_style": 0.05
+  },
+  "categories": {
+    "core": 0.6667,
+    "boundary_regression": 0.3333
+  }
+}

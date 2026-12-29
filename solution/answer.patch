@@ -1,0 +1,339 @@
+--- starter/engine.py	2026-12-29 08:25:58.531715137 +0000
++++ solution/engine.py	2026-12-29 08:27:38.423789111 +0000
+@@ -1,12 +1,11 @@
+ #!/usr/bin/env python3
+-"""Mini pure-Python autograd Tensor framework (starter for Order #22596 / Bid #87402).
++"""Mini pure-Python autograd Tensor framework (reference solution for Order #22596 / Bid #87402).
+ 
+ Provides the core Tensor class with reverse-mode automatic differentiation
+-(add, sub, mul, relu, sum, reshape, backward, zero_grad) and the JSON graph
+-runner entrypoint `run(payload)`.
+-
+-TODO: Implement `conv2d` forward pass, strict channel/dimension/parameter
+-validation, and exact analytic backward pass (grad_input, grad_weight, grad_bias).
++(add, sub, mul, relu, sum, reshape, backward, zero_grad), full grouped 2D
++convolution `conv2d` with asymmetric padding, independent stride/dilation,
++strict channel/dimension validation, exact analytic input/weight/bias gradients,
++and the JSON graph runner entrypoint `run(payload)`.
+ """
+ from __future__ import annotations
+ 
+@@ -364,6 +363,261 @@
+                             acc[idx] += val
+ 
+ 
++def _normalize_pair(value: Any, name: str, min_val: int = 1) -> tuple[int, int]:
++    """Normalize an int or 2-tuple/list of ints into (h_val, w_val) with strict validation."""
++    if _is_strict_int(value):
++        v_h, v_w = value, value
++    elif isinstance(value, (tuple, list)) and len(value) == 2 and all(_is_strict_int(v) for v in value):
++        v_h, v_w = value[0], value[1]
++    else:
++        raise ValueError(f"{name} must be an int or a 2-tuple of ints >= {min_val}, got {value!r}")
++    if v_h < min_val or v_w < min_val:
++        raise ValueError(f"{name} values must be >= {min_val}, got {(v_h, v_w)}")
++    return v_h, v_w
++
++
++def _normalize_padding(padding: Any) -> tuple[int, int, int, int]:
++    """Normalize padding into (pad_top, pad_bottom, pad_left, pad_right) with strict validation."""
++    if _is_strict_int(padding):
++        pad_top = pad_bottom = pad_left = pad_right = padding
++    elif isinstance(padding, (tuple, list)) and len(padding) == 2 and all(_is_strict_int(v) for v in padding):
++        pad_top = pad_bottom = padding[0]
++        pad_left = pad_right = padding[1]
++    elif isinstance(padding, (tuple, list)) and len(padding) == 4 and all(_is_strict_int(v) for v in padding):
++        pad_top, pad_bottom = padding[0], padding[1]
++        pad_left, pad_right = padding[2], padding[3]
++    else:
++        raise ValueError(f"padding must be an int, 2-tuple, or 4-tuple of non-negative ints, got {padding!r}")
++    if pad_top < 0 or pad_bottom < 0 or pad_left < 0 or pad_right < 0:
++        raise ValueError(f"padding values must be >= 0, got {(pad_top, pad_bottom, pad_left, pad_right)}")
++    return pad_top, pad_bottom, pad_left, pad_right
++
++
++def _validate_conv2d_args(
++    x: Tensor,
++    weight: Tensor,
++    bias: Tensor | None,
++    stride: Any,
++    padding: Any,
++    dilation: Any,
++    groups: Any,
++) -> tuple[
++    tuple[int, int, int, int],
++    tuple[int, int, int, int],
++    tuple[int, int],
++    tuple[int, int, int, int],
++    tuple[int, int],
++    int,
++    int,
++    int,
++]:
++    """Validate all tensor ranks, shapes, groups, stride, padding, dilation, and output spatial size."""
++    if not isinstance(x, Tensor):
++        raise ValueError(f"x must be a Tensor, got {type(x).__name__}")
++    if not isinstance(weight, Tensor):
++        raise ValueError(f"weight must be a Tensor, got {type(weight).__name__}")
++    if bias is not None and not isinstance(bias, Tensor):
++        raise ValueError(f"bias must be a Tensor or None, got {type(bias).__name__}")
++
++    if x.ndim != 4:
++        raise ValueError(f"x must be a 4D NCHW tensor, got {x.ndim}D shape {x.shape}")
++    if weight.ndim != 4:
++        raise ValueError(f"weight must be a 4D OIHW tensor, got {weight.ndim}D shape {weight.shape}")
++    if bias is not None and bias.ndim != 1:
++        raise ValueError(f"bias must be a 1D tensor, got {bias.ndim}D shape {bias.shape}")
++
++    n_batch, c_in, h_in, w_in = x.shape
++    c_out, c_in_w, k_h, k_w = weight.shape
++    if min(n_batch, c_in, h_in, w_in, c_out, c_in_w, k_h, k_w) <= 0:
++        raise ValueError(f"All input and weight dimensions must be > 0, got x={x.shape}, weight={weight.shape}")
++
++    if not _is_strict_int(groups) or groups < 1:
++        raise ValueError(f"groups must be a positive int >= 1, got {groups!r}")
++
++    s_h, s_w = _normalize_pair(stride, "stride", min_val=1)
++    d_h, d_w = _normalize_pair(dilation, "dilation", min_val=1)
++    pad_top, pad_bottom, pad_left, pad_right = _normalize_padding(padding)
++
++    if c_in % groups != 0:
++        raise ValueError(f"C_in ({c_in}) must be divisible by groups ({groups})")
++    if c_out % groups != 0:
++        raise ValueError(f"C_out ({c_out}) must be divisible by groups ({groups})")
++
++    c_in_per_group = c_in // groups
++    if c_in_w != c_in_per_group:
++        raise ValueError(f"weight.shape[1] ({c_in_w}) must equal C_in // groups ({c_in_per_group})")
++    if bias is not None and bias.shape[0] != c_out:
++        raise ValueError(f"bias.shape[0] ({bias.shape[0]}) must equal C_out ({c_out})")
++
++    eff_kh = d_h * (k_h - 1) + 1
++    eff_kw = d_w * (k_w - 1) + 1
++    h_out = (h_in + pad_top + pad_bottom - d_h * (k_h - 1) - 1) // s_h + 1
++    w_out = (w_in + pad_left + pad_right - d_w * (k_w - 1) - 1) // s_w + 1
++    if h_out <= 0 or w_out <= 0 or (h_in + pad_top + pad_bottom) < eff_kh or (w_in + pad_left + pad_right) < eff_kw:
++        raise ValueError(
++            f"Effective kernel ({eff_kh}, {eff_kw}) exceeds padded input "
++            f"({h_in + pad_top + pad_bottom}, {w_in + pad_left + pad_right}), yielding ({h_out}, {w_out})"
++        )
++
++    return (
++        (n_batch, c_in, h_in, w_in),
++        (c_out, c_in_w, k_h, k_w),
++        (s_h, s_w),
++        (pad_top, pad_bottom, pad_left, pad_right),
++        (d_h, d_w),
++        groups,
++        h_out,
++        w_out,
++    )
++
++
++def _conv2d_forward(
++    x_data: list[float],
++    w_data: list[float],
++    b_data: list[float] | None,
++    x_shape: tuple[int, int, int, int],
++    w_shape: tuple[int, int, int, int],
++    strides: tuple[int, int],
++    pads: tuple[int, int, int, int],
++    dilations: tuple[int, int],
++    groups: int,
++    h_out: int,
++    w_out: int,
++) -> list[float]:
++    n_batch, c_in, h_in, w_in = x_shape
++    c_out, c_in_g, k_h, k_w = w_shape
++    s_h, s_w = strides
++    pad_top, _pad_bottom, pad_left, _pad_right = pads
++    d_h, d_w = dilations
++    c_out_g = c_out // groups
++
++    x_c_stride = h_in * w_in
++    x_n_stride = c_in * x_c_stride
++    w_ci_stride = k_h * k_w
++    w_co_stride = c_in_g * w_ci_stride
++    o_c_stride = h_out * w_out
++    o_n_stride = c_out * o_c_stride
++
++    out_data = [0.0] * (n_batch * o_n_stride)
++    for n in range(n_batch):
++        x_n_base = n * x_n_stride
++        o_n_base = n * o_n_stride
++        for g in range(groups):
++            cin_base = g * c_in_g
++            cout_base = g * c_out_g
++            for co_local in range(c_out_g):
++                co = cout_base + co_local
++                b_val = b_data[co] if b_data is not None else 0.0
++                w_co_base = co * w_co_stride
++                o_nc_base = o_n_base + co * o_c_stride
++                for oh in range(h_out):
++                    ih_base = oh * s_h - pad_top
++                    o_row_base = o_nc_base + oh * w_out
++                    for ow in range(w_out):
++                        iw_base = ow * s_w - pad_left
++                        acc = b_val
++                        for ci_local in range(c_in_g):
++                            ci = cin_base + ci_local
++                            x_nc_base = x_n_base + ci * x_c_stride
++                            w_ci_base = w_co_base + ci_local * w_ci_stride
++                            for kh in range(k_h):
++                                ih = ih_base + kh * d_h
++                                if 0 <= ih < h_in:
++                                    x_row_base = x_nc_base + ih * w_in
++                                    w_row_base = w_ci_base + kh * k_w
++                                    for kw in range(k_w):
++                                        iw = iw_base + kw * d_w
++                                        if 0 <= iw < w_in:
++                                            acc += x_data[x_row_base + iw] * w_data[w_row_base + kw]
++                        out_data[o_row_base + ow] = _clean_zero(acc)
++    return out_data
++
++
++def _conv2d_backward(
++    g_out: list[float],
++    x_data: list[float],
++    w_data: list[float],
++    x_shape: tuple[int, int, int, int],
++    w_shape: tuple[int, int, int, int],
++    strides: tuple[int, int],
++    pads: tuple[int, int, int, int],
++    dilations: tuple[int, int],
++    groups: int,
++    h_out: int,
++    w_out: int,
++    need_x: bool,
++    need_w: bool,
++    need_b: bool,
++) -> tuple[list[float] | None, list[float] | None, list[float] | None]:
++    n_batch, c_in, h_in, w_in = x_shape
++    c_out, c_in_g, k_h, k_w = w_shape
++    s_h, s_w = strides
++    pad_top, _pad_bottom, pad_left, _pad_right = pads
++    d_h, d_w = dilations
++    c_out_g = c_out // groups
++
++    x_c_stride = h_in * w_in
++    x_n_stride = c_in * x_c_stride
++    w_ci_stride = k_h * k_w
++    w_co_stride = c_in_g * w_ci_stride
++    o_c_stride = h_out * w_out
++    o_n_stride = c_out * o_c_stride
++
++    grad_x: list[float] | None = [0.0] * len(x_data) if need_x else None
++    grad_w: list[float] | None = [0.0] * len(w_data) if need_w else None
++    grad_b: list[float] | None = [0.0] * c_out if need_b else None
++
++    for n in range(n_batch):
++        x_n_base = n * x_n_stride
++        o_n_base = n * o_n_stride
++        for g in range(groups):
++            cin_base = g * c_in_g
++            cout_base = g * c_out_g
++            for co_local in range(c_out_g):
++                co = cout_base + co_local
++                o_nc_base = o_n_base + co * o_c_stride
++                w_co_base = co * w_co_stride
++                b_acc = 0.0
++                for oh in range(h_out):
++                    ih_base = oh * s_h - pad_top
++                    o_row_base = o_nc_base + oh * w_out
++                    for ow in range(w_out):
++                        go = g_out[o_row_base + ow]
++                        if need_b:
++                            b_acc += go
++                        if not need_x and not need_w:
++                            continue
++                        iw_base = ow * s_w - pad_left
++                        for ci_local in range(c_in_g):
++                            ci = cin_base + ci_local
++                            x_nc_base = x_n_base + ci * x_c_stride
++                            w_ci_base = w_co_base + ci_local * w_ci_stride
++                            for kh in range(k_h):
++                                ih = ih_base + kh * d_h
++                                if 0 <= ih < h_in:
++                                    x_row_base = x_nc_base + ih * w_in
++                                    w_row_base = w_ci_base + kh * k_w
++                                    for kw in range(k_w):
++                                        iw = iw_base + kw * d_w
++                                        if 0 <= iw < w_in:
++                                            x_idx = x_row_base + iw
++                                            w_idx = w_row_base + kw
++                                            if grad_x is not None:
++                                                grad_x[x_idx] += go * w_data[w_idx]
++                                            if grad_w is not None:
++                                                grad_w[w_idx] += go * x_data[x_idx]
++                if grad_b is not None:
++                    grad_b[co] += b_acc
++
++    if grad_x is not None:
++        grad_x = [_clean_zero(v) for v in grad_x]
++    if grad_w is not None:
++        grad_w = [_clean_zero(v) for v in grad_w]
++    if grad_b is not None:
++        grad_b = [_clean_zero(v) for v in grad_b]
++    return grad_x, grad_w, grad_b
++
++
+ def conv2d(
+     x: Tensor,
+     weight: Tensor,
+@@ -374,7 +628,55 @@
+     groups: int = 1,
+ ) -> Tensor:
+     """Grouped 2D convolution with asymmetric padding, independent stride/dilation, and autograd."""
+-    raise NotImplementedError("TODO: implement grouped 2D convolution forward, validation, and backward")
++    x_shape, w_shape, strides, pads, dilations, norm_groups, h_out, w_out = _validate_conv2d_args(
++        x, weight, bias, stride, padding, dilation, groups
++    )
++    out_data = _conv2d_forward(
++        x.data,
++        weight.data,
++        None if bias is None else bias.data,
++        x_shape,
++        w_shape,
++        strides,
++        pads,
++        dilations,
++        norm_groups,
++        h_out,
++        w_out,
++    )
++    req = x.requires_grad or weight.requires_grad or (bias is not None and bias.requires_grad)
++    prev: tuple[Tensor, ...] = (x, weight, bias) if bias is not None else (x, weight)
++
++    def _bwd(g_out: list[float]) -> list[tuple[Tensor, list[float] | None]]:
++        gx, gw, gb = _conv2d_backward(
++            g_out,
++            x.data,
++            weight.data,
++            x_shape,
++            w_shape,
++            strides,
++            pads,
++            dilations,
++            norm_groups,
++            h_out,
++            w_out,
++            need_x=x.requires_grad,
++            need_w=weight.requires_grad,
++            need_b=(bias is not None and bias.requires_grad),
++        )
++        contribs: list[tuple[Tensor, list[float] | None]] = [(x, gx), (weight, gw)]
++        if bias is not None:
++            contribs.append((bias, gb))
++        return contribs
++
++    return Tensor(
++        out_data,
++        shape=(x_shape[0], w_shape[0], h_out, w_out),
++        requires_grad=req,
++        _prev=prev,
++        _backward=_bwd,
++        _op="conv2d",
++    )
+ 
+ 
+ def _build_env(tensor_specs: dict[str, Any]) -> dict[str, Tensor]:
